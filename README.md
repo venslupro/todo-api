@@ -11,6 +11,8 @@ A scalable and well-designed real-time collaborative TODO list API application b
 - ✅ **Media Attachments** - Upload and manage files associated with TODOs
 - ✅ **Advanced Filtering & Search** - Multi-criteria filtering and full-text search
 - ✅ **Authentication & Authorization** - JWT-based auth with role-based permissions
+- ✅ **Activity Logging** - Comprehensive audit trail for user actions
+- ✅ **Bulk Operations** - Batch update and delete operations
 
 ### Technical Features
 - **gRPC & REST APIs** - Dual API interface with gRPC-Gateway
@@ -19,66 +21,102 @@ A scalable and well-designed real-time collaborative TODO list API application b
 - **S3 Storage** - Scalable file storage
 - **Kubernetes Ready** - Complete Helm chart for production deployment
 - **Health Checks** - Comprehensive monitoring endpoints
+- **Security Best Practices** - Password policies, JWT security, and input validation
 
 ## 📋 API Overview
 
-### Authentication Service
-- User registration and login
-- JWT token generation and refresh
-- Password management with security requirements
+### Authentication Service (`auth_service.proto`)
+- User registration and login with secure password policies
+- JWT token generation and refresh mechanisms
+- Password validation with configurable security requirements
+- Session management and user context handling
 
-### TODO Service
-- Complete CRUD operations for TODO items
-- Subtask management (parent-child relationships)
-- Assignment and sharing capabilities
-- Status and priority management
+### TODO Service (`todo_service.proto`)
+- Complete CRUD operations for TODO items with rich metadata
+- Subtask management with parent-child relationships
+- Assignment and sharing capabilities across teams
+- Status tracking (pending, in-progress, completed)
+- Priority management (low, medium, high, critical)
+- Bulk operations for batch updates and deletions
+- Advanced search and filtering capabilities
 
-### Team Service
-- Team creation and management
-- Member invitation and role assignment
-- Team-based TODO sharing
+### Team Service (`team_service.proto`)
+- Team creation, management, and deletion
+- Member invitation and role-based permission assignment
+- Team-based TODO sharing and collaboration
+- Role hierarchy (owner, admin, member, viewer)
+- Team activity monitoring
 
-### Media Service
-- File upload and management
-- Image processing and thumbnails
-- Secure file access
+### Media Service (`media_service.proto`)
+- File upload and management with S3 storage
+- Presigned URL generation for secure file access
+- File metadata management and organization
+- TODO attachment handling and validation
 
-### Real-time Service
+### Real-time Service (`realtime_service.proto`)
 - WebSocket connections for real-time updates
-- Live notifications for TODO changes
-- Team collaboration features
+- Live notifications for TODO and team changes
+- Online user presence tracking
+- Activity stream and event broadcasting
+
+### System Service (`system_service.proto`)
+- Health checks and system monitoring
+- Metrics collection and performance tracking
+- Configuration management and status reporting
 
 ## 🛠️ Quick Start
 
 > 📚 **For detailed setup instructions, see the [Development Guide](docs/DEVELOPMENT.md)**
 
 ### Prerequisites
-- Go 1.25.5+
-- PostgreSQL 13+
-- Redis 6+
-- Docker (optional)
+- **Go 1.25.5+** - Programming language runtime
+- **PostgreSQL 13+** - Primary database for data persistence
+- **Redis 6+** - Cache and real-time messaging
+- **Docker** (optional) - Containerization for easy deployment
+- **AWS CLI** (optional) - For S3 storage configuration
 
 ### Development Setup
+
+#### Option 1: Docker Compose (Recommended)
 ```bash
 # Clone the repository
 git clone https://github.com/venslupro/todo-api.git
 cd todo-api
 
-# Copy environment configuration
-cp .env.example .env
+# Start all services (PostgreSQL, Redis, App)
+docker-compose up -d
 
-# Install dependencies
+# Run database migrations
+docker-compose exec app go run cmd/server/migrate.go
+
+# Application will be available at:
+# HTTP REST API: http://localhost:8080
+# gRPC API: localhost:50051
+# WebSocket: ws://localhost:8080/ws
+```
+
+#### Option 2: Manual Setup
+```bash
+# Clone the repository
+git clone https://github.com/venslupro/todo-api.git
+cd todo-api
+
+# Copy and configure environment
+cp .env.example .env
+# Edit .env with your database and Redis settings
+
+# Install Go dependencies
 go mod download
 
 # Run database migrations
 go run cmd/server/migrate.go
 
-# Start the server
+# Start the application
 go run cmd/server/main.go
 ```
 
 ### Production Deployment
-See [deployment documentation](docs/DEPLOYMENT.md) for comprehensive deployment and configuration instructions.
+See [deployment documentation](docs/DEPLOYMENT.md) for comprehensive Kubernetes deployment and configuration instructions.
 
 ## 📚 Documentation
 
@@ -90,14 +128,98 @@ See [deployment documentation](docs/DEPLOYMENT.md) for comprehensive deployment 
 
 > 📋 **For complete configuration reference, see the [Deployment & Configuration Guide](docs/DEPLOYMENT.md)**
 
+### Environment Variables (.env)
+
 Key configuration options available in `.env`:
-- Database connection settings
-- JWT authentication parameters
-- Redis configuration
-- Storage options (S3 or local)
-- Server ports and environment
+
+#### Database Configuration
+- `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` - PostgreSQL connection
+- `DB_MAX_CONNECTIONS`, `DB_MAX_IDLE_CONNS` - Connection pool settings
+- `DB_CONN_MAX_LIFETIME`, `DB_CONN_MAX_IDLE_TIME` - Connection lifecycle
+
+#### Authentication & Security
+- `JWT_SECRET` - Secret key for JWT token generation
+- `ACCESS_TOKEN_EXPIRY`, `REFRESH_TOKEN_EXPIRY` - Token expiration times
+- `PASSWORD_MIN_LENGTH`, `PASSWORD_REQUIRE_*` - Password policy settings
+
+#### Server Configuration
+- `GRPC_PORT`, `HTTP_PORT` - API server ports
+- `ENVIRONMENT` - Runtime environment (development/production)
+
+#### Redis Configuration
+- `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD` - Redis connection
+- `REDIS_DB` - Redis database selection
+
+#### Storage Configuration
+- `STORAGE_TYPE` - Storage backend (s3/local)
+- `STORAGE_S3_*` - AWS S3 configuration
+- `STORAGE_LOCAL_PATH` - Local storage path
+
+#### Logging Configuration
+- `LOG_LEVEL` - Logging verbosity (debug/info/warn/error)
+- `LOG_FORMAT` - Log format (json/text)
 
 ## 🧪 Testing
+
+### Running Tests
+
+```bash
+# Run all tests
+go test ./...
+
+# Run tests with coverage
+go test -cover ./...
+
+# Run specific package tests
+go test ./internal/app/service/...
+
+# Run tests with verbose output
+go test -v ./...
+```
+
+### Test Coverage
+
+The project includes comprehensive test coverage for:
+- Domain models and business logic
+- Service layer implementations
+- Authentication and authorization
+- Database operations and repositories
+- Middleware functionality
+- Storage implementations
+
+### Code Quality
+
+```bash
+# Run security audit
+go vet ./...
+
+# Check for security issues
+gosec ./...
+
+# Format code
+go fmt ./...
+
+# Check for unused dependencies
+go mod tidy
+```
+
+## 🤝 Contributing
+
+We welcome contributions! Please see our development guidelines for details on:
+- Code style and conventions
+- Testing requirements
+- Pull request process
+- Issue reporting
+
+## 📄 License
+
+This project is licensed under the MIT License - see the LICENSE file for details.
+
+## 🙏 Acknowledgments
+
+- Built with Go and modern web technologies
+- Inspired by collaborative productivity tools
+- Thanks to the open-source community for excellent libraries and tools
 
 Run the complete test suite:
 ```bash
