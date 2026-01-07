@@ -3,9 +3,8 @@ package service
 import (
 	"context"
 	"fmt"
-	"mime/multipart"
+	"time"
 
-	commonv1 "github.com/venslupro/todo-api/api/gen/common/v1"
 	"github.com/venslupro/todo-api/internal/domain"
 	"google.golang.org/grpc/codes"
 	grpcstatus "google.golang.org/grpc/status"
@@ -20,17 +19,16 @@ type MediaRepository interface {
 	CountMediaByTODOID(ctx context.Context, todoID string) (int, error)
 }
 
-// MediaService handles media upload and management operations
-type MediaService struct {
-	repo    MediaRepository
-	storage StorageService
+// S3StorageService defines the interface for S3 operations
+type S3StorageService interface {
+	GeneratePresignedURL(ctx context.Context, filename, contentType string) (string, error)
+	GetFileInfo(ctx context.Context, fileURL string) (*FileInfo, error)
 }
 
-// StorageService defines the interface for file storage operations
-type StorageService interface {
-	UploadFile(ctx context.Context, file multipart.File, header *multipart.FileHeader, userID string) (string, error)
-	DeleteFile(ctx context.Context, fileURL string) error
-	GetFileInfo(ctx context.Context, fileURL string) (*FileInfo, error)
+// MediaService handles media metadata management and S3 presigned URL generation
+type MediaService struct {
+	repo    MediaRepository
+	storage S3StorageService
 }
 
 // FileInfo contains information about a stored file
@@ -41,56 +39,37 @@ type FileInfo struct {
 }
 
 // NewMediaService creates a new MediaService
-func NewMediaService(repo MediaRepository, storage StorageService) *MediaService {
+func NewMediaService(repo MediaRepository, storage S3StorageService) *MediaService {
 	return &MediaService{
 		repo:    repo,
 		storage: storage,
 	}
 }
 
-// UploadMedia handles media file upload
-func (s *MediaService) UploadMedia(ctx context.Context, file multipart.File, header *multipart.FileHeader, todoID, userID string) (*domain.Media, error) {
-	if file == nil || header == nil {
-		return nil, grpcstatus.Error(codes.InvalidArgument, "file and file header are required")
+// GenerateUploadURL generates a presigned URL for direct S3 upload
+func (s *MediaService) GenerateUploadURL(ctx context.Context, filename, contentType, todoID, userID string) (string, string, error) {
+	if filename == "" {
+		return "", "", grpcstatus.Error(codes.InvalidArgument, "filename is required")
+	}
+
+	if contentType == "" {
+		return "", "", grpcstatus.Error(codes.InvalidArgument, "content type is required")
 	}
 
 	if userID == "" {
-		return nil, grpcstatus.Error(codes.Unauthenticated, "user authentication required")
+		return "", "", grpcstatus.Error(codes.Unauthenticated, "user authentication required")
 	}
 
-	// Upload file to storage
-	fileURL, err := s.storage.UploadFile(ctx, file, header, userID)
+	// Generate presigned URL for S3 upload
+	uploadURL, err := s.storage.GeneratePresignedURL(ctx, filename, contentType)
 	if err != nil {
-		return nil, grpcstatus.Error(codes.Internal, fmt.Sprintf("failed to upload file: %v", err))
+		return "", "", grpcstatus.Error(codes.Internal, fmt.Sprintf("failed to generate upload URL: %v", err))
 	}
 
-	// Determine media type based on MIME type
-	mediaType := s.determineMediaType(header.Header.Get("Content-Type"))
+	// Generate unique media ID
+	mediaID := generateMediaID()
 
-	// Create media record
-	media := domain.NewMedia(
-		todoID,
-		header.Filename,
-		fileURL,
-		mediaType,
-		header.Size,
-		userID,
-	)
-
-	// Set MIME type
-	media.MimeType = header.Header.Get("Content-Type")
-
-	// Save to database
-	if err := s.repo.CreateMedia(ctx, media); err != nil {
-		// Clean up uploaded file if database operation fails
-		if delErr := s.storage.DeleteFile(ctx, fileURL); delErr != nil {
-			// Log the deletion error but don't return it
-			fmt.Printf("Failed to clean up uploaded file: %v", delErr)
-		}
-		return nil, grpcstatus.Error(codes.Internal, fmt.Sprintf("failed to save media record: %v", err))
-	}
-
-	return media, nil
+	return uploadURL, mediaID, nil
 }
 
 // GetMedia retrieves media by ID
@@ -143,7 +122,7 @@ func (s *MediaService) DeleteMedia(ctx context.Context, id, userID string) error
 		return grpcstatus.Error(codes.Unauthenticated, "user authentication required")
 	}
 
-	// Get media to check ownership and get file URL
+	// Get media to check ownership
 	media, err := s.repo.GetMediaByID(ctx, id)
 	if err != nil {
 		return grpcstatus.Error(codes.NotFound, fmt.Sprintf("media not found: %v", err))
@@ -154,12 +133,7 @@ func (s *MediaService) DeleteMedia(ctx context.Context, id, userID string) error
 		return grpcstatus.Error(codes.PermissionDenied, "user does not have permission to delete this media")
 	}
 
-	// Delete from storage
-	if err := s.storage.DeleteFile(ctx, media.FileURL); err != nil {
-		return grpcstatus.Error(codes.Internal, fmt.Sprintf("failed to delete file from storage: %v", err))
-	}
-
-	// Delete from database
+	// Delete from database (file deletion is handled by S3 lifecycle policies or client)
 	if err := s.repo.DeleteMedia(ctx, id); err != nil {
 		return grpcstatus.Error(codes.Internal, fmt.Sprintf("failed to delete media record: %v", err))
 	}
@@ -167,14 +141,8 @@ func (s *MediaService) DeleteMedia(ctx context.Context, id, userID string) error
 	return nil
 }
 
-// determineMediaType determines the media type based on MIME type
-func (s *MediaService) determineMediaType(mimeType string) commonv1.MediaType {
-	switch mimeType {
-	case "image/jpeg", "image/png", "image/gif", "image/webp":
-		return commonv1.MediaType_MEDIA_TYPE_IMAGE
-	case "video/mp4", "video/quicktime", "video/x-msvideo":
-		return commonv1.MediaType_MEDIA_TYPE_VIDEO
-	default:
-		return commonv1.MediaType_MEDIA_TYPE_UNSPECIFIED
-	}
+// generateMediaID generates a unique media ID
+func generateMediaID() string {
+	// Simple implementation - in production, use proper UUID generation
+	return fmt.Sprintf("media_%d", time.Now().UnixNano())
 }
