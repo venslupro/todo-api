@@ -3,9 +3,6 @@ package storage
 import (
 	"context"
 	"fmt"
-	"io"
-	"mime/multipart"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -14,6 +11,7 @@ import (
 	"github.com/aws/aws-sdk-go/aws/session"
 	"github.com/aws/aws-sdk-go/service/s3"
 	"github.com/aws/aws-sdk-go/service/s3/s3manager"
+	"github.com/venslupro/todo-api/internal/app/service"
 	"google.golang.org/grpc/codes"
 	grpcstatus "google.golang.org/grpc/status"
 )
@@ -38,6 +36,14 @@ type S3Storage struct {
 
 // NewS3Storage creates a new S3 storage instance
 func NewS3Storage(config *S3Config) (*S3Storage, error) {
+	if config.Region == "" {
+		return nil, fmt.Errorf("region is required")
+	}
+
+	if config.BucketName == "" {
+		return nil, fmt.Errorf("bucket name is required")
+	}
+
 	awsConfig := &aws.Config{
 		Region: aws.String(config.Region),
 		Credentials: credentials.NewStaticCredentials(
@@ -70,107 +76,36 @@ func NewS3Storage(config *S3Config) (*S3Storage, error) {
 	}, nil
 }
 
-// UploadFile uploads a file to S3 and returns the file URL
-func (s *S3Storage) UploadFile(ctx context.Context, file multipart.File, header *multipart.FileHeader, userID string) (string, error) {
-	if file == nil {
-		return "", grpcstatus.Error(codes.InvalidArgument, "file is required")
-	}
-	if header == nil {
-		return "", grpcstatus.Error(codes.InvalidArgument, "file header is required")
+// GeneratePresignedURL generates a presigned URL for S3 upload
+func (s *S3Storage) GeneratePresignedURL(ctx context.Context, filename, contentType string) (string, error) {
+	if filename == "" {
+		return "", grpcstatus.Error(codes.InvalidArgument, "filename is required")
 	}
 
-	// Validate file size (max 10MB)
-	if header.Size > 10*1024*1024 {
-		return "", grpcstatus.Error(codes.InvalidArgument, "file size exceeds 10MB limit")
+	if contentType == "" {
+		return "", grpcstatus.Error(codes.InvalidArgument, "content type is required")
 	}
 
-	// Validate file type
-	allowedTypes := map[string]bool{
-		"image/jpeg":      true,
-		"image/png":       true,
-		"image/gif":       true,
-		"image/webp":      true,
-		"video/mp4":       true,
-		"video/quicktime": true,
-		"video/x-msvideo": true,
-	}
+	// Generate unique key for the file
+	key := fmt.Sprintf("uploads/%s/%s", time.Now().Format("2006/01/02"), filename)
 
-	contentType := header.Header.Get("Content-Type")
-	if !allowedTypes[contentType] {
-		return "", grpcstatus.Error(codes.InvalidArgument, "unsupported file type")
-	}
-
-	// Generate unique file name
-	ext := filepath.Ext(header.Filename)
-	fileName := fmt.Sprintf("%s_%d%s", userID, time.Now().UnixNano(), ext)
-	filePath := fmt.Sprintf("media/%s", fileName)
-
-	// Upload file to S3
-	_, err := s.uploader.UploadWithContext(ctx, &s3manager.UploadInput{
+	// Create presigned URL for PUT operation
+	req, _ := s.s3Client.PutObjectRequest(&s3.PutObjectInput{
 		Bucket:      aws.String(s.config.BucketName),
-		Key:         aws.String(filePath),
-		Body:        file,
-		ACL:         aws.String("public-read"),
+		Key:         aws.String(key),
 		ContentType: aws.String(contentType),
 	})
 
+	url, err := req.Presign(15 * time.Minute) // URL valid for 15 minutes
 	if err != nil {
-		return "", grpcstatus.Error(codes.Internal, fmt.Sprintf("failed to upload file: %v", err))
+		return "", grpcstatus.Error(codes.Internal, fmt.Sprintf("failed to generate presigned URL: %v", err))
 	}
 
-	// Generate file URL
-	fileURL := fmt.Sprintf("https://%s.s3.%s.amazonaws.com/%s",
-		s.config.BucketName, s.config.Region, filePath)
-
-	return fileURL, nil
-}
-
-// DeleteFile deletes a file from S3
-func (s *S3Storage) DeleteFile(ctx context.Context, fileURL string) error {
-	if fileURL == "" {
-		return grpcstatus.Error(codes.InvalidArgument, "file URL is required")
-	}
-
-	// Extract key from URL
-	key := strings.TrimPrefix(fileURL, fmt.Sprintf("https://%s.s3.%s.amazonaws.com/",
-		s.config.BucketName, s.config.Region))
-
-	_, err := s.s3Client.DeleteObjectWithContext(ctx, &s3.DeleteObjectInput{
-		Bucket: aws.String(s.config.BucketName),
-		Key:    aws.String(key),
-	})
-
-	if err != nil {
-		return grpcstatus.Error(codes.Internal, fmt.Sprintf("failed to delete file: %v", err))
-	}
-
-	return nil
-}
-
-// DownloadFile downloads a file from S3
-func (s *S3Storage) DownloadFile(ctx context.Context, fileURL string) (io.ReadCloser, error) {
-	if fileURL == "" {
-		return nil, grpcstatus.Error(codes.InvalidArgument, "file URL is required")
-	}
-
-	// Extract key from URL
-	key := strings.TrimPrefix(fileURL, fmt.Sprintf("https://%s.s3.%s.amazonaws.com/",
-		s.config.BucketName, s.config.Region))
-
-	result, err := s.s3Client.GetObjectWithContext(ctx, &s3.GetObjectInput{
-		Bucket: aws.String(s.config.BucketName),
-		Key:    aws.String(key),
-	})
-
-	if err != nil {
-		return nil, grpcstatus.Error(codes.Internal, fmt.Sprintf("failed to download file: %v", err))
-	}
-
-	return result.Body, nil
+	return url, nil
 }
 
 // GetFileInfo retrieves file metadata from S3
-func (s *S3Storage) GetFileInfo(ctx context.Context, fileURL string) (*FileInfo, error) {
+func (s *S3Storage) GetFileInfo(ctx context.Context, fileURL string) (*service.FileInfo, error) {
 	if fileURL == "" {
 		return nil, grpcstatus.Error(codes.InvalidArgument, "file URL is required")
 	}
@@ -188,10 +123,10 @@ func (s *S3Storage) GetFileInfo(ctx context.Context, fileURL string) (*FileInfo,
 		return nil, grpcstatus.Error(codes.Internal, fmt.Sprintf("failed to get file info: %v", err))
 	}
 
-	return &FileInfo{
-		Size:         aws.Int64Value(result.ContentLength),
-		ContentType:  aws.StringValue(result.ContentType),
-		LastModified: aws.TimeValue(result.LastModified),
+	return &service.FileInfo{
+		URL:      fileURL,
+		Size:     aws.Int64Value(result.ContentLength),
+		MimeType: aws.StringValue(result.ContentType),
 	}, nil
 }
 
