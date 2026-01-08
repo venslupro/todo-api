@@ -4,21 +4,36 @@
 
 ## System Overview
 
-TODO API is a real-time collaborative TODO management system designed for scalability and high availability. The system supports millions of daily active users with real-time collaboration features.
+TODO API is a real-time collaborative TODO management system designed for scalability and high availability. The system supports millions of daily active users with real-time collaboration features, built with modern microservices principles and cloud-native technologies.
+
+### Key Design Principles
+- **Scalability**: Horizontal scaling capabilities for high traffic loads
+- **Reliability**: Fault-tolerant design with graceful degradation
+- **Security**: Comprehensive authentication and authorization
+- **Performance**: Optimized data access patterns and caching strategies
+- **Maintainability**: Clean architecture with separation of concerns
 
 ## Architecture Diagram
 
+### High-Level Architecture
 ```
 ┌─────────────────┐    ┌─────────────────┐    ┌─────────────────┐
 │   Client Apps   │◄──►│   API Gateway   │◄──►│   Application   │
 │ (Web/Mobile)    │    │  (gRPC-Gateway) │    │     Layer       │
+│                 │    │                 │    │                 │
+│ - REST API      │    │ - HTTP/JSON     │    │ - Services      │
+│ - gRPC API      │    │ - gRPC Proxy    │    │ - Handlers      │
+│ - WebSocket     │    │ - Rate Limiting │    │ - Middleware    │
 └─────────────────┘    └─────────────────┘    └─────────────────┘
                               │                        │
                               ▼                        ▼
 ┌─────────────────┐    ┌─────────────────┐    ┌─────────────────┐
 │   Real-time     │    │   Data Access   │    │   External      │
 │   WebSocket     │    │     Layer       │    │   Services      │
-│   Connections   │    │                 │    │  (S3, etc.)     │
+│   Connections   │    │                 │    │                 │
+│                 │    │ - Repositories  │    │ - S3 Storage    │
+│ - Live Updates  │    │ - Cache Layer   │    │ - Email Service │
+│ - Notifications │    │ - Migrations    │    │ - CDN           │
 └─────────────────┘    └─────────────────┘    └─────────────────┘
                               │
                               ▼
@@ -27,50 +42,81 @@ TODO API is a real-time collaborative TODO management system designed for scalab
 │  ┌─────────────┐    ┌─────────────┐    ┌─────────────────┐  │
 │  │ PostgreSQL  │    │    Redis    │    │   S3 Storage    │  │
 │  │  (Primary)  │    │  (Cache)    │    │   (Files)       │  │
+│  │ - Users     │    │ - Sessions  │    │ - Media Files   │  │
+│  │ - TODOs     │    │ - Cache     │    │ - Attachments   │  │
+│  │ - Teams     │    │ - Pub/Sub   │    │ - Thumbnails    │  │
+│  │ - Activity  │    │ - Queues    │    │                 │  │
 │  └─────────────┘    └─────────────┘    └─────────────────┘  │
 └─────────────────────────────────────────────────────────────┘
+```
+
+### Component Interaction Flow
+```
+Client Request → API Gateway → Authentication → Authorization → Service Layer
+      ↓              ↓              ↓              ↓              ↓
+WebSocket ← Response ← Data Access ← Business Logic ← External Services
+      ↓
+Real-time Broadcast to Connected Clients
 ```
 
 ## Core Components
 
 ### 1. API Layer
-- **gRPC Services**: High-performance RPC interface
-- **REST API**: HTTP/JSON interface via gRPC-Gateway
-- **WebSocket Server**: Real-time communication channel
+- **gRPC Services**: High-performance RPC interface with protocol buffers
+- **REST API**: HTTP/JSON interface via gRPC-Gateway with OpenAPI documentation
+- **WebSocket Server**: Real-time communication channel for live updates
+- **Rate Limiting**: Request throttling and protection against abuse
+- **CORS Support**: Cross-origin resource sharing configuration
 
 ### 2. Application Layer
-- **Domain Services**: Business logic implementation
-- **Authentication & Authorization**: JWT-based security
-- **Real-time Engine**: WebSocket message broadcasting
+- **Domain Services**: Business logic implementation following clean architecture
+- **Authentication & Authorization**: JWT-based security with role-based access control
+- **Real-time Engine**: WebSocket message broadcasting and presence tracking
+- **Validation Layer**: Input validation and sanitization
+- **Activity Logging**: Comprehensive audit trail for user actions
 
 ### 3. Data Access Layer
-- **Repository Pattern**: Abstract data access
-- **Caching Layer**: Redis-based performance optimization
-- **File Storage**: S3-compatible storage for media files
+- **Repository Pattern**: Abstract data access with interface segregation
+- **Caching Layer**: Redis-based performance optimization with TTL management
+- **File Storage**: S3-compatible storage for media files with presigned URLs
+- **Database Migrations**: Version-controlled schema management
+- **Connection Pooling**: Optimized database connection management
 
 ### 4. Infrastructure Layer
-- **Database**: PostgreSQL for relational data
-- **Cache**: Redis for sessions and real-time messaging
-- **Storage**: S3 for file storage
+- **Database**: PostgreSQL for relational data with ACID compliance
+- **Cache**: Redis for sessions, caching, and real-time messaging
+- **Storage**: S3 for file storage with lifecycle policies
+- **Monitoring**: Health checks, metrics collection, and logging
+- **Configuration Management**: Environment-based configuration loading
 
 ## Technology Stack
 
 ### Backend
-- **Language**: Go 1.25.5+
-- **Framework**: Standard library with gRPC
-- **API Gateway**: gRPC-Gateway v2
-- **WebSocket**: Gorilla WebSocket
+- **Language**: Go 1.25.5+ - High-performance compiled language
+- **Framework**: Standard library with gRPC - Minimal dependencies
+- **API Gateway**: gRPC-Gateway v2 - RESTful API generation
+- **WebSocket**: Gorilla WebSocket - Real-time communication
+- **Protocol Buffers**: gRPC service definitions and data serialization
+- **JWT Authentication**: Secure token-based authentication
 
 ### Database & Storage
-- **Primary Database**: PostgreSQL 13+
-- **Cache & Messaging**: Redis 6+
-- **File Storage**: AWS S3 or compatible
+- **Primary Database**: PostgreSQL 13+ - ACID-compliant relational database
+- **Cache & Messaging**: Redis 6+ - In-memory data structure store
+- **File Storage**: AWS S3 or compatible - Scalable object storage
+- **Database Migrations**: Version-controlled schema management
 
 ### Deployment
-- **Containerization**: Docker
-- **Orchestration**: Kubernetes
-- **Configuration**: Helm Charts
-- **CI/CD**: GitHub Actions
+- **Containerization**: Docker - Application packaging and isolation
+- **Orchestration**: Kubernetes - Container orchestration and scaling
+- **Configuration**: Helm Charts - Kubernetes package management
+- **CI/CD**: GitHub Actions - Automated testing and deployment
+- **Monitoring**: Built-in health checks and metrics endpoints
+
+### Development Tools
+- **Testing**: Go testing framework with coverage reporting
+- **Code Quality**: go vet, go fmt, and security scanning tools
+- **Documentation**: Protocol buffer documentation and OpenAPI specs
+- **Dependency Management**: Go modules with version pinning
 
 ## Data Flow
 

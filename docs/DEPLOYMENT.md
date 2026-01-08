@@ -1,8 +1,8 @@
 # TODO API Deployment and Configuration Guide
 
-> 📖 **Back to [README.md](../README.md)** | **Previous: [Development Guide](DEVELOPMENT.md)**
+> 📖 **Back to [README.md](../README.md)** | **Previous: [Architecture Guide](ARCHITECTURE.md)**
 
-This comprehensive guide covers the deployment and configuration of TODO API across different environments, from local development to production Kubernetes clusters.
+This comprehensive guide covers the deployment and configuration of TODO API across different environments, from local development to production Kubernetes clusters. The guide includes detailed instructions for environment setup, configuration management, and production deployment strategies.
 
 ## 🏠 Local Development Deployment
 
